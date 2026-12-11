@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DHStream IPTV — TV en Vivo, Películas y Series</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- HLS.js para reproducción de streams .m3u8 -->
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+
+    <!-- Configuración personalizada de Tailwind -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        netflix: {
+                            red: '#E50914',
+                            redHover: '#F40612',
+                            bg: '#0b0d13',
+                            surface: '#141721',
+                            card: '#1a1e2b',
+                            border: '#262b3d'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Estilos base y scrollbar personalizada */
+        body {
+            background-color: #0b0d13;
+            color: #f3f4f6;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+
+        /* Ocultar scrollbar en barra de categorías manteniendo scroll táctil */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Scrollbar estilizada para el selector de países */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #141721;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #2e344b;
+            border-radius: 9999px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #E50914;
+        }
+
+        /* Animación de pulso para indicador EN VIVO */
+        @keyframes livePulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(1.2); }
+        }
+        .animate-live {
+            animation: livePulse 1.8s infinite ease-in-out;
+        }
+
+        /* Efecto hover en tarjetas estilo Netflix/YouTube */
+        .channel-card {
+            transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+        }
+        .channel-card:hover {
+            transform: translateY(-4px) scale(1.02);
+            box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(229, 9, 20, 0.45);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-netflix-red selection:text-white">
+
+    <!-- ==================== HEADER GLASSMORPHISM ==================== -->
+    <header class="sticky top-0 z-40 bg-[#0b0d13]/85 backdrop-blur-xl border-b border-white/10 transition-all">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-3 sm:gap-6">
+            
+            <!-- Logo de la App -->
+            <div class="flex items-center gap-3 shrink-0 cursor-pointer" onclick="resetToHome()">
+                <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-netflix-red to-rose-700 flex items-center justify-center shadow-lg shadow-netflix-red/30">
+                    <svg class="w-5 h-5 sm:w-6 sm:h-6 text-white fill-current" viewBox="0 0 24 24">
+                        <path d="M8 5v14l11-7z"/>
+                    </svg>
+                </div>
+                <div>
+                    <span class="text-lg sm:text-xl font-extrabold tracking-tight text-white">DHS<span class="text-netflix-red">PLAYER</span></span>
+                    <span class="hidden md:inline-block ml-1.5 text-[10px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded bg-white/10 text-gray-300">IPTV</span>
+                </div>
+            </div>
+
+            <!-- Selector de Países (Dropdown con buscador integrado) -->
+            <div class="relative flex-1 max-w-[210px] sm:max-w-[260px]" id="countryDropdownWrapper">
+                <button id="countryDropdownBtn" type="button" onclick="toggleCountryDropdown()"
+                    class="w-full flex items-center justify-between gap-2 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl bg-netflix-surface hover:bg-netflix-card border border-white/10 text-sm font-medium text-gray-100 transition focus:outline-none focus:ring-2 focus:ring-netflix-red/60">
+                    <span class="flex items-center gap-2 truncate">
+                        <span id="selectedCountryFlag" class="text-base sm:text-lg leading-none">🌐</span>
+                        <span id="selectedCountryName" class="truncate">Seleccionar País</span>
+                    </span>
+                    <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform duration-200" id="countryChevron" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                    </svg>
+                </button>
+
+                <!-- Panel Desplegable de Países -->
+                <div id="countryDropdownMenu" class="hidden absolute left-0 mt-2 w-72 sm:w-80 rounded-2xl bg-[#141721] border border-white/15 shadow-2xl shadow-black/90 overflow-hidden z-50">
+                    <div class="p-2.5 border-b border-white/10 bg-[#0f121a]">
+                        <div class="relative">
+                            <svg class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                            </svg>
+                            <input type="text" id="countrySearchInput" oninput="filterCountryList(this.value)"
+                                placeholder="Buscar país (ej. Argentina, España...)"
+                                class="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-netflix-bg border border-white/10 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-netflix-red">
+                        </div>
+                    </div>
+                    <div id="countryListContainer" class="max-h-72 overflow-y-auto custom-scrollbar divide-y divide-white/5">
+                        <!-- Renderizado dinámicamente por JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Barra de Búsqueda de Canales (Desktop & Tablet) -->
+            <div class="hidden sm:flex flex-1 max-w-md relative">
+                <svg class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                </svg>
+                <input type="text" id="channelSearchInput" oninput="handleSearchInput(this.value)"
+                    placeholder="Buscar canal, película o serie..."
+                    class="w-full pl-10 pr-9 py-2.5 rounded-xl bg-netflix-surface/90 border border-white/10 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-netflix-red focus:bg-netflix-card transition">
+                <button id="clearSearchBtn" onclick="clearChannelSearch()" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Botón Mi Lista / Favoritos -->
+            <button id="favoritesNavBtn" onclick="toggleFavoritesView()"
+                class="flex items-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-netflix-surface hover:bg-netflix-card border border-white/10 text-sm font-medium text-gray-200 transition shrink-0">
+                <svg id="navHeartIcon" class="w-4 h-4 sm:w-5 sm:h-5 text-netflix-red" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
+                </svg>
+                <span class="hidden md:inline">Mi Lista</span>
+                <span id="favoritesCountBadge" class="px-1.5 py-0.5 text-xs font-bold rounded-full bg-netflix-red text-white">0</span>
+            </button>
+        </div>
+
+        <!-- Buscador Móvil (visible solo en pantallas < 640px) -->
+        <div class="sm:hidden px-4 pb-3">
+            <div class="relative">
+                <svg class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                </svg>
+                <input type="text" id="channelSearchInputMobile" oninput="handleSearchInput(this.value)"
+                    placeholder="Buscar canal, película o serie..."
+                    class="w-full pl-10 pr-8 py-2 rounded-xl bg-netflix-surface border border-white/10 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-netflix-red">
+            </div>
+        </div>
+
+        <!-- Barra de Píldoras de Categorías estilo YouTube -->
+        <div class="border-t border-white/5 bg-[#0b0d13]/95">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar" id="categoryPillsContainer">
+                <!-- Píldoras renderizadas dinámicamente -->
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== REPRODUCTOR HERO / THEATER MODE ==================== -->
+    <section id="playerSection" class="hidden bg-gradient-to-b from-black via-[#0e111a] to-[#0b0d13] border-b border-white/10 transition-all">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
+            
+            <!-- Contenedor del Video 16:9 -->
+            <div class="relative w-full aspect-video bg-black rounded-2xl overflow-hidden shadow-2xl shadow-black border border-white/10 group">
+                <video id="videoPlayer" controls playsinline autoplay class="w-full h-full object-contain bg-black"></video>
+
+                <!-- Overlay de Carga de Stream -->
+                <div id="playerLoadingOverlay" class="hidden absolute inset-0 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center z-10">
+                    <div class="w-12 h-12 border-4 border-netflix-red/30 border-t-netflix-red rounded-full animate-spin mb-4"></div>
+                    <p class="text-white font-semibold text-base sm:text-lg" id="playerLoadingText">Conectando con la señal en vivo...</p>
+                    <p class="text-gray-400 text-xs sm:text-sm mt-1">Cargando manifiesto HLS (.m3u8)</p>
+                </div>
+
+                <!-- Overlay de Error Elegante (CORS, Geobloqueo, Offline, HTTP Mixto) -->
+                <div id="playerErrorOverlay" class="hidden absolute inset-0 bg-[#0d1018]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20">
+                    <div class="w-14 h-14 rounded-2xl bg-netflix-red/15 border border-netflix-red/40 flex items-center justify-center text-netflix-red mb-4">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                        </svg>
+                    </div>
+                    <h3 class="text-lg sm:text-xl font-bold text-white mb-1.5">Señal no disponible temporalmente</h3>
+                    <p id="playerErrorDetail" class="text-gray-300 text-xs sm:text-sm max-w-md mb-5 leading-relaxed">
+                        Este canal puede estar geobloqueado, fuera de línea o restringido por políticas de seguridad del navegador (CORS / HTTP).
+                    </p>
+                    <div class="flex flex-wrap items-center justify-center gap-3">
+                        <button onclick="retryCurrentChannel()" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm font-medium transition">
+                            Reintentar señal
+                        </button>
+                        <button onclick="playNextChannel()" class="px-4 py-2 rounded-xl bg-netflix-red hover:bg-netflix-redHover text-white text-sm font-semibold shadow-lg shadow-netflix-red/30 transition">
+                            Probar siguiente canal →
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Barra de Información del Canal Activo -->
+            <div class="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-netflix-surface/80 border border-white/10 rounded-2xl p-4">
+                <div class="flex items-center gap-3.5 min-w-0">
+                    <!-- Logo en el reproductor -->
+                    <div id="playerLogoContainer" class="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-netflix-card border border-white/10 flex items-center justify-center overflow-hidden shrink-0 p-1.5">
+                        <!-- Imagen o iniciales -->
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-netflix-red/20 border border-netflix-red/40 text-netflix-red text-[11px] font-bold tracking-wider uppercase">
+                                <span class="w-2 h-2 rounded-full bg-netflix-red animate-live"></span>
+                                EN VIVO
+                            </span>
+                            <span id="playerCategoryBadge" class="px-2.5 py-0.5 rounded-md bg-white/10 text-gray-300 text-xs font-medium">
+                                General
+                            </span>
+                            <span id="playerCountryBadge" class="text-xs text-gray-400">
+                                🌐 Global
+                            </span>
+                        </div>
+                        <h1 id="playerChannelTitle" class="text-lg sm:text-xl font-bold text-white truncate mt-1">
+                            Nombre del Canal
+                        </h1>
+                    </div>
+                </div>
+
+                <!-- Controles rápidos del reproductor -->
+                <div class="flex items-center gap-2.5 shrink-0">
+                    <button id="playerFavBtn" onclick="toggleCurrentChannelFavorite()"
+                        class="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm font-medium text-gray-200 transition">
+                        <svg id="playerFavIcon" class="w-4 h-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
+                        </svg>
+                        <span id="playerFavText">Mi Lista</span>
+                    </button>
+
+                    <button onclick="toggleFullscreenPlayer()" title="Pantalla Completa"
+                        class="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-200 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                        </svg>
+                    </button>
+
+                    <button onclick="closePlayer()" title="Cerrar reproductor"
+                        class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-netflix-red/15 hover:bg-netflix-red text-netflix-red hover:text-white border border-netflix-red/30 text-sm font-medium transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                        <span class="hidden sm:inline">Cerrar</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ==================== CONTENIDO PRINCIPAL (GRID DE CANALES) ==================== -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        
+        <!-- Encabezado de Sección y Contador -->
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
+            <div>
+                <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-netflix-red mb-1">
+                    <span id="sectionSubtitle">CATÁLOGO INTERNACIONAL</span>
+                </div>
+                <h2 id="sectionMainTitle" class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+                    Películas en Vivo
+                </h2>
+            </div>
+
+            <div class="flex items-center gap-3 text-sm text-gray-400">
+                <span id="channelsCounterBadge" class="px-3 py-1 rounded-full bg-netflix-surface border border-white/10 text-gray-300 font-medium">
+                    Cargando canales...
+                </span>
+            </div>
+        </div>
+
+        <!-- Banner Informativo sobre Compatibilidad Web (HTTPS / CORS) -->
+        <div id="infoBanner" class="mb-6 p-3.5 rounded-2xl bg-netflix-surface/60 border border-white/10 flex items-center justify-between gap-4 text-xs sm:text-sm text-gray-300">
+            <div class="flex items-center gap-3">
+                <span class="text-lg">📡</span>
+                <p>
+                    Transmisiones públicas gratuitas cortesía de <strong class="text-white">iptv-org</strong>. Algunos canales pueden requerir desactivar bloqueadores o no permitir reproducción web directa (CORS).
+                </p>
+            </div>
+            <button onclick="document.getElementById('infoBanner').remove()" class="text-gray-400 hover:text-white p-1 shrink-0" aria-label="Cerrar aviso">
+                ✕
+            </button>
+        </div>
+
+        <!-- Skeletons de Carga -->
+        <div id="skeletonGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5">
+            <!-- Generados por JS -->
+        </div>
+
+        <!-- Cuadrícula de Canales -->
+        <div id="channelsGrid" class="hidden grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5">
+            <!-- Tarjetas generadas dinámicamente -->
+        </div>
+
+        <!-- Botón "Cargar más" para listas muy grandes (ej. +1000 canales) -->
+        <div id="loadMoreContainer" class="hidden mt-10 flex justify-center">
+            <button onclick="loadMoreChannels()"
+                class="px-6 py-3 rounded-xl bg-netflix-surface hover:bg-netflix-card border border-white/15 text-white font-semibold text-sm shadow-lg transition flex items-center gap-2">
+                <span>Mostrar más canales</span>
+                <span id="remainingCountLabel" class="text-xs text-gray-400"></span>
+            </button>
+        </div>
+
+        <!-- Estado Vacío / Sin Resultados -->
+        <div id="emptyState" class="hidden py-16 text-center flex flex-col items-center justify-center">
+            <div class="w-16 h-16 rounded-2xl bg-netflix-surface border border-white/10 flex items-center justify-center text-3xl mb-4">
+                📺
+            </div>
+            <h3 class="text-xl font-bold text-white mb-2" id="emptyStateTitle">No se encontraron canales</h3>
+            <p class="text-gray-400 text-sm max-w-md mb-6" id="emptyStateDesc">
+                No hay emisiones que coincidan con tu búsqueda o filtro actual. Prueba seleccionando otra categoría o país.
+            </p>
+            <button onclick="resetFilters()" class="px-5 py-2.5 rounded-xl bg-netflix-red hover:bg-netflix-redHover text-white text-sm font-semibold transition">
+                Restablecer filtros
+            </button>
+        </div>
+    </main>
+
+    <!-- ==================== TOAST NOTIFICATION ==================== -->
+    <div id="toastNotification" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 pointer-events-none transition-all duration-300">
+        <div class="px-4 py-3 rounded-xl bg-[#1a1e2b] border border-white/15 shadow-2xl flex items-center gap-3 text-sm font-medium text-white">
+            <span id="toastIcon">❤️</span>
+            <span id="toastMessage">Añadido a Mi Lista</span>
+        </div>
+    </div>
+
+    <!-- ==================== FOOTER ==================== -->
+    <footer class="border-t border-white/10 bg-[#080a0f] py-6 mt-12">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-gray-500">
+            <div class="flex items-center gap-2">
+                <span class="font-bold text-gray-300">STREAM<span class="text-netflix-red">FLIX</span> IPTV</span>
+                <span>•</span>
+                <span>Reproductor M3U / HLS en navegador</span>
+            </div>
+            <p class="text-center sm:text-right">
+                Listas públicas proporcionadas por <a href="https://github.com/iptv-org/iptv" target="_blank" rel="noopener noreferrer" class="text-gray-300 hover:text-netflix-red underline">iptv-org</a>. No alojamos contenido audiovisual.
+            </p>
+        </div>
+    </footer>
+
+    <!-- ==================== LÓGICA JAVASCRIPT ==================== -->
+    <script>
+        /**
+         * ESTADO GLOBAL DE LA APLICACIÓN
+         */
+        const STATE = {
+            selectedCountry: 'GLOBAL', // 'GLOBAL' o código ISO en mayúsculas (ej. 'AR', 'ES', 'MX')
+            selectedCategory: 'movies', // Categoría activa ('all', 'movies', 'series', etc.)
+            searchQuery: '',
+            viewMode: 'browse', // 'browse' | 'favorites'
+            allCountries: [],
+            rawChannels: [],      // Canales cargados de la playlist actual
+            filteredChannels: [], // Canales tras aplicar categoría y búsqueda
+            visibleLimit: 60,     // Paginación progresiva para rendimiento óptimo
+            currentChannel: null, // Canal reproduciéndose actualmente
+            favorites: JSON.parse(localStorage.getItem('streamflix_iptv_favorites') || '[]'),
+            hlsInstance: null
+        };
+
+        /**
+         * CONFIGURACIÓN DE CATEGORÍAS (Estilo Netflix / YouTube)
+         */
+        const CATEGORIES = [
+            { id: 'all', label: 'Todos', icon: '✨', keywords: [] },
+            { id: 'movies', label: 'Películas', icon: '🎬', keywords: ['movie', 'movies', 'cine', 'pelicula', 'películas', 'film'] },
+            { id: 'series', label: 'Series', icon: '📺', keywords: ['series', 'drama', 'novela', 'sitcom'] },
+            { id: 'entertainment', label: 'Entretenimiento', icon: '🎭', keywords: ['entertainment', 'entretenimiento', 'variedades', 'general'] },
+            { id: 'news', label: 'Noticias', icon: '📰', keywords: ['news', 'noticias', 'info', '24/7'] },
+            { id: 'sports', label: 'Deportes', icon: '⚽', keywords: ['sport', 'sports', 'deporte', 'deportes', 'futbol', 'fútbol'] },
+            { id: 'animation', label: 'Infantil / Animación', icon: '🧸', keywords: ['animation', 'kids', 'infantil', 'animacion', 'animación', 'cartoon', 'niños'] },
+            { id: 'music', label: 'Música', icon: '🎵', keywords: ['music', 'musica', 'música', 'hits', 'mtv'] },
+            { id: 'documentary', label: 'Documentales', icon: '🌍', keywords: ['documentary', 'documental', 'documentales', 'ciencia', 'historia', 'nature'] },
+            { id: 'comedy', label: 'Comedia', icon: '😂', keywords: ['comedy', 'comedia', 'humor'] }
+        ];
+
+        /**
+         * PAÍSES DESTACADOS Y FALLBACK ESTÁTICO
+         */
+        const FEATURED_COUNTRIES = [
+            { code: 'GLOBAL', name: 'Global (Por Categoría)', flag: '🌐' },
+            { code: 'AR', name: 'Argentina', flag: '🇦🇷' },
+            { code: 'ES', name: 'España', flag: '🇪🇸' },
+            { code: 'MX', name: 'México', flag: '🇲🇽' },
+            { code: 'CO', name: 'Colombia', flag: '🇨🇴' },
+            { code: 'CL', name: 'Chile', flag: '🇨🇱' },
+            { code: 'PE', name: 'Perú', flag: '🇵🇪' },
+            { code: 'US', name: 'Estados Unidos', flag: '🇺🇸' },
+            { code: 'VE', name: 'Venezuela', flag: '🇻🇪' },
+            { code: 'UY', name: 'Uruguay', flag: '🇺🇾' },
+            { code: 'EC', name: 'Ecuador', flag: '🇪🇨' },
+            { code: 'BR', name: 'Brasil', flag: '🇧🇷' },
+            { code: 'GB', name: 'Reino Unido', flag: '🇬🇧' },
+            { code: 'FR', name: 'Francia', flag: '🇫🇷' },
+            { code: 'IT', name: 'Italia', flag: '🇮🇹' },
+            { code: 'JP', name: 'Japón', flag: '🇯🇵' },
+            { code: 'KR', name: 'Corea del Sur', flag: '🇰🇷' }
+        ];
+
+        /**
+         * INICIALIZACIÓN AL CARGAR EL DOM
+         */
+        document.addEventListener('DOMContentLoaded', async () => {
+            renderSkeletons();
+            updateFavoritesBadge();
+            renderCategoryPills();
+            await initCountries();
+            await loadPlaylist();
+
+            // Cerrar dropdown de países al hacer clic fuera
+            document.addEventListener('click', (e) => {
+                const wrapper = document.getElementById('countryDropdownWrapper');
+                if (wrapper && !wrapper.contains(e.target)) {
+                    closeCountryDropdown();
+                }
+            });
+        });
+
+        /**
+         * 1. GESTIÓN DE PAÍSES (API iptv-org + Fallback)
+         */
+        async function initCountries() {
+            try {
+                const response = await fetch('https://iptv-org.github.io/api/countries.json');
+                if (!response.ok) throw new Error('Error al obtener API de países');
+                const apiCountries = await response.json();
+
+                // Mapear países de la API manteniendo los destacados primero
+                const featuredCodes = new Set(FEATURED_COUNTRIES.map(c => c.code));
+                const formattedApiCountries = apiCountries
+                    .filter(c => c.code && c.name && !featuredCodes.has(c.code.toUpperCase()))
+                    .map(c => ({
+                        code: c.code.toUpperCase(),
+                        name: c.name,
+                        flag: c.flag || codeToFlagEmoji(c.code)
+                    }))
+                    .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+
+                STATE.allCountries = [...FEATURED_COUNTRIES, ...formattedApiCountries];
+            } catch (error) {
+                console.warn('Usando lista de países estática por fallo en API:', error);
+                STATE.allCountries = [...FEATURED_COUNTRIES];
+            }
+            renderCountryList(STATE.allCountries);
+        }
+
+        function codeToFlagEmoji(countryCode) {
+            if (!countryCode || countryCode.length !== 2) return '🏳️';
+            const codePoints = countryCode
+                .toUpperCase()
+                .split('')
+                .map(char => 127397 + char.charCodeAt());
+            return String.fromCodePoint(...codePoints);
+        }
+
+        function toggleCountryDropdown() {
+            const menu = document.getElementById('countryDropdownMenu');
+            const chevron = document.getElementById('countryChevron');
+            const isHidden = menu.classList.contains('hidden');
+            
+            if (isHidden) {
+                menu.classList.remove('hidden');
+                chevron.classList.add('rotate-180');
+                setTimeout(() => document.getElementById('countrySearchInput').focus(), 50);
+            } else {
+                closeCountryDropdown();
+            }
+        }
+
+        function closeCountryDropdown() {
+            document.getElementById('countryDropdownMenu').classList.add('hidden');
+            document.getElementById('countryChevron').classList.remove('rotate-180');
+        }
+
+        function filterCountryList(query) {
+            const q = query.trim().toLowerCase();
+            if (!q) {
+                renderCountryList(STATE.allCountries);
+                return;
+            }
+            const filtered = STATE.allCountries.filter(c =>
+                c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q)
+            );
+            renderCountryList(filtered);
+        }
+
+        function renderCountryList(countries) {
+            const container = document.getElementById('countryListContainer');
+            if (countries.length === 0) {
+                container.innerHTML = `<div class="p-4 text-center text-xs text-gray-400">No se encontraron países</div>`;
+                return;
+            }
+
+            container.innerHTML = countries.map(c => {
+                const isSelected = c.code === STATE.selectedCountry;
+                return `
+                    <button type="button" onclick="selectCountry('${c.code}')"
+                        class="w-full px-3.5 py-2.5 flex items-center justify-between text-left text-sm transition ${
+                            isSelected
+                                ? 'bg-netflix-red/15 text-white font-semibold'
+                                : 'text-gray-300 hover:bg-white/5 hover:text-white'
+                        }">
+                        <span class="flex items-center gap-2.5 truncate">
+                            <span class="text-base leading-none">${c.flag}</span>
+                            <span class="truncate">${escapeHtml(c.name)}</span>
+                        </span>
+                        ${isSelected ? '<span class="text-netflix-red text-xs font-bold">✓</span>' : ''}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        async function selectCountry(code) {
+            STATE.selectedCountry = code;
+            STATE.viewMode = 'browse';
+            updateFavoritesNavButtonStyle();
+            closeCountryDropdown();
+
+            const countryObj = STATE.allCountries.find(c => c.code === code) || FEATURED_COUNTRIES[0];
+            document.getElementById('selectedCountryFlag').textContent = countryObj.flag;
+            document.getElementById('selectedCountryName').textContent = countryObj.name;
+
+            // Si pasa de GLOBAL a un país específico y estaba en "movies" por defecto, cambiar a "all" para mostrar todos los canales del país
+            if (code !== 'GLOBAL' && STATE.selectedCategory === 'movies') {
+                STATE.selectedCategory = 'all';
+            } else if (code === 'GLOBAL' && STATE.selectedCategory === 'all') {
+                STATE.selectedCategory = 'movies';
+            }
+
+            renderCategoryPills();
+            renderCountryList(STATE.allCountries);
+            await loadPlaylist();
+        }
+
+        /**
+         * 2. GESTIÓN DE CATEGORÍAS (Píldoras estilo YouTube)
+         */
+        function renderCategoryPills() {
+            const container = document.getElementById('categoryPillsContainer');
+            container.innerHTML = CATEGORIES.map(cat => {
+                // En modo GLOBAL, 'all' equivale a 'movies' o 'general' para evitar descargar un archivo masivo de 10,000 canales
+                const isActive = STATE.viewMode === 'browse' && STATE.selectedCategory === cat.id;
+                return `
+                    <button type="button" onclick="selectCategory('${cat.id}')"
+                        class="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition flex items-center gap-1.5 shrink-0 ${
+                            isActive
+                                ? 'bg-white text-black font-semibold shadow-md'
+                                : 'bg-netflix-surface hover:bg-netflix-card text-gray-300 border border-white/10'
+                        }">
+                        <span>${cat.icon}</span>
+                        <span>${cat.label}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        async function selectCategory(categoryId) {
+            STATE.selectedCategory = categoryId;
+            STATE.viewMode = 'browse';
+            updateFavoritesNavButtonStyle();
+            renderCategoryPills();
+
+            if (STATE.selectedCountry === 'GLOBAL') {
+                // En modo Global cada categoría tiene su propio archivo .m3u en iptv-org
+                await loadPlaylist();
+            } else {
+                // En modo País filtramos localmente los canales ya descargados de ese país
+                applyFiltersAndRender();
+            }
+        }
+
+        /**
+         * 3. DESCARGA Y PARSER M3U ROBUSTO
+         */
+        async function loadPlaylist() {
+            showLoadingState(true);
+            STATE.visibleLimit = 60;
+
+            let m3uUrl = '';
+            if (STATE.selectedCountry === 'GLOBAL') {
+                const catSlug = STATE.selectedCategory === 'all' ? 'general' : STATE.selectedCategory;
+                m3uUrl = `https://iptv-org.github.io/iptv/categories/${catSlug}.m3u`;
+            } else {
+                m3uUrl = `https://iptv-org.github.io/iptv/countries/${STATE.selectedCountry.toLowerCase()}.m3u`;
+            }
+
+            try {
+                const response = await fetch(m3uUrl);
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status} al cargar ${m3uUrl}`);
+                }
+                const m3uText = await response.text();
+                STATE.rawChannels = parseM3U(m3uText);
+            } catch (error) {
+                console.error('Error descargando playlist M3U:', error);
+                STATE.rawChannels = [];
+            }
+
+            showLoadingState(false);
+            applyFiltersAndRender();
+        }
+
+        /**
+         * Parser M3U de alto rendimiento
+         * Extrae: nombre, tvg-logo, group-title, tvg-id, country y url del stream
+         */
+        function parseM3U(content) {
+            const lines = content.split(/\r?\n/);
+            const channels = [];
+            let currentMeta = null;
+
+            const countryObj = STATE.allCountries.find(c => c.code === STATE.selectedCountry) || FEATURED_COUNTRIES[0];
+
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].trim();
+                if (!line) continue;
+
+                if (line.startsWith('#EXTINF:')) {
+                    // Extraer atributos con expresiones regulares seguras
+                    const logoMatch = line.match(/tvg-logo="([^"]*)"/i);
+                    const groupMatch = line.match(/group-title="([^"]*)"/i);
+                    const idMatch = line.match(/tvg-id="([^"]*)"/i);
+                    const countryMatch = line.match(/tvg-country="([^"]*)"/i);
+
+                    // El nombre del canal siempre aparece después de la última coma de la línea #EXTINF
+                    const lastCommaIndex = line.lastIndexOf(',');
+                    let rawName = lastCommaIndex !== -1 ? line.substring(lastCommaIndex + 1).trim() : 'Canal sin nombre';
+                    
+                    // Limpiar etiquetas técnicas comunes entre paréntesis o corchetes si se desea mantener limpio
+                    const cleanName = rawName || 'Canal TV';
+
+                    currentMeta = {
+                        tvgId: idMatch ? idMatch[1] : '',
+                        name: cleanName,
+                        logo: logoMatch && logoMatch[1] ? logoMatch[1].trim() : '',
+                        group: groupMatch && groupMatch[1] ? groupMatch[1].trim() : 'General',
+                        countryCode: countryMatch && countryMatch[1] ? countryMatch[1].toUpperCase() : STATE.selectedCountry,
+                        countryName: countryObj.name,
+                        countryFlag: countryObj.flag
+                    };
+                } else if (!line.startsWith('#') && currentMeta) {
+                    // Esta línea corresponde a la URL del stream (.m3u8 / http / https)
+                    if (line.startsWith('http://') || line.startsWith('https://')) {
+                        channels.push({
+                            ...currentMeta,
+                            url: line,
+                            id: btoa(unescape(encodeURIComponent(line))).slice(0, 24) // ID único determinista basado en URL
+                        });
+                    }
+                    currentMeta = null;
+                }
+            }
+
+            return channels;
+        }
+
+        /**
+         * 4. FILTRADO, BÚSQUEDA Y RENDERIZADO DE TARJETAS
+         */
+        function applyFiltersAndRender() {
+            updateSectionHeaders();
+
+            if (STATE.viewMode === 'favorites') {
+                let favs = [...STATE.favorites];
+                if (STATE.searchQuery) {
+                    const q = STATE.searchQuery.toLowerCase();
+                    favs = favs.filter(ch =>
+                        ch.name.toLowerCase().includes(q) ||
+                        ch.group.toLowerCase().includes(q)
+                    );
+                }
+                STATE.filteredChannels = favs;
+                renderChannelsGrid();
+                return;
+            }
+
+            let list = [...STATE.rawChannels];
+
+            // Filtrar por categoría si estamos en un país específico (en GLOBAL ya viene filtrado por archivo)
+            if (STATE.selectedCountry !== 'GLOBAL' && STATE.selectedCategory !== 'all') {
+                const catObj = CATEGORIES.find(c => c.id === STATE.selectedCategory);
+                if (catObj && catObj.keywords.length > 0) {
+                    list = list.filter(ch => {
+                        const haystack = `${ch.group} ${ch.name}`.toLowerCase();
+                        return catObj.keywords.some(kw => haystack.includes(kw));
+                    });
+                }
+            }
+
+            // Filtrar por búsqueda en tiempo real
+            if (STATE.searchQuery) {
+                const q = STATE.searchQuery.toLowerCase();
+                list = list.filter(ch =>
+                    ch.name.toLowerCase().includes(q) ||
+                    ch.group.toLowerCase().includes(q)
+                );
+            }
+
+            STATE.filteredChannels = list;
+            renderChannelsGrid();
+        }
+
+        function updateSectionHeaders() {
+            const subtitleEl = document.getElementById('sectionSubtitle');
+            const titleEl = document.getElementById('sectionMainTitle');
+            const counterEl = document.getElementById('channelsCounterBadge');
+
+            if (STATE.viewMode === 'favorites') {
+                subtitleEl.textContent = 'COLECCIÓN PERSONAL';
+                titleEl.textContent = 'Mi Lista de Favoritos';
+                return;
+            }
+
+            const countryObj = STATE.allCountries.find(c => c.code === STATE.selectedCountry) || FEATURED_COUNTRIES[0];
+            const catObj = CATEGORIES.find(c => c.id === STATE.selectedCategory) || CATEGORIES[0];
+
+            if (STATE.selectedCountry === 'GLOBAL') {
+                subtitleEl.textContent = 'CATÁLOGO GLOBAL • IPTV-ORG';
+                titleEl.textContent = `${catObj.label} en Vivo`;
+            } else {
+                subtitleEl.textContent = `${countryObj.flag} TELEVISIÓN DE ${countryObj.name.toUpperCase()}`;
+                titleEl.textContent = STATE.selectedCategory === 'all'
+                    ? `Canales de ${countryObj.name}`
+                    : `${catObj.label} • ${countryObj.name}`;
+            }
+        }
+
+        function renderChannelsGrid() {
+            const grid = document.getElementById('channelsGrid');
+            const emptyState = document.getElementById('emptyState');
+            const loadMoreContainer = document.getElementById('loadMoreContainer');
+            const counterEl = document.getElementById('channelsCounterBadge');
+
+            const total = STATE.filteredChannels.length;
+            counterEl.textContent = `${total} ${total === 1 ? 'canal encontrado' : 'canales encontrados'}`;
+
+            if (total === 0) {
+                grid.classList.add('hidden');
+                loadMoreContainer.classList.add('hidden');
+                emptyState.classList.remove('hidden');
+
+                if (STATE.viewMode === 'favorites') {
+                    document.getElementById('emptyStateTitle').textContent = 'Tu lista está vacía';
+                    document.getElementById('emptyStateDesc').textContent = 'Haz clic en el corazón de cualquier canal para guardarlo aquí y acceder rápido.';
+                } else {
+                    document.getElementById('emptyStateTitle').textContent = 'No se encontraron canales';
+                    document.getElementById('emptyStateDesc').textContent = 'No hay señales disponibles para esta combinación de país, categoría o búsqueda.';
+                }
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            grid.classList.remove('hidden');
+
+            const channelsToShow = STATE.filteredChannels.slice(0, STATE.visibleLimit);
+
+            grid.innerHTML = channelsToShow.map(ch => {
+                const isPlaying = STATE.currentChannel && STATE.currentChannel.url === ch.url;
+                const isFav = isChannelFavorite(ch.url);
+                const initials = getChannelInitials(ch.name);
+                const gradientClass = getGradientForName(ch.name);
+
+                // Escapar objeto canal de forma segura vía atributo data-url
+                return `
+                    <div onclick="playChannelByUrl('${encodeURIComponent(ch.url)}')"
+                        class="channel-card group relative bg-netflix-card rounded-2xl border ${
+                            isPlaying ? 'border-netflix-red ring-2 ring-netflix-red/40' : 'border-white/10'
+                        } overflow-hidden cursor-pointer flex flex-col">
+                        
+                        <!-- Contenedor Superior del Logo -->
+                        <div class="relative aspect-[16/10] bg-gradient-to-b from-[#202536] to-[#141721] flex items-center justify-center p-4 overflow-hidden">
+                            
+                            <!-- Fallback con iniciales (siempre detrás o si falla img) -->
+                            <div class="w-14 h-14 rounded-2xl bg-gradient-to-br ${gradientClass} flex items-center justify-center text-white font-extrabold text-lg shadow-inner select-none">
+                                ${escapeHtml(initials)}
+                            </div>
+
+                            ${ch.logo ? `
+                                <img src="${escapeHtml(ch.logo)}" alt="${escapeHtml(ch.name)}" loading="lazy"
+                                    onerror="this.style.display='none'"
+                                    class="absolute inset-0 w-full h-full object-contain p-4 bg-[#181c28] transition-transform duration-300 group-hover:scale-105">
+                            ` : ''}
+
+                            <!-- Overlay Play Hover -->
+                            <div class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                <div class="w-11 h-11 rounded-full bg-netflix-red text-white flex items-center justify-center shadow-lg shadow-netflix-red/50 transform scale-90 group-hover:scale-100 transition-transform">
+                                    <svg class="w-5 h-5 fill-current ml-0.5" viewBox="0 0 24 24">
+                                        <path d="M8 5v14l11-7z"/>
+                                    </svg>
+                                </div>
+                            </div>
+
+                            <!-- Badge Reproduciendo -->
+                            ${isPlaying ? `
+                                <div class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-netflix-red text-white text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 shadow-md">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span>
+                                    VIENDO
+                                </div>
+                            ` : ''}
+
+                            <!-- Botón Favorito en Tarjeta -->
+                            <button type="button" onclick="event.stopPropagation(); toggleFavoriteByUrl('${encodeURIComponent(ch.url)}')"
+                                title="${isFav ? 'Quitar de Mi Lista' : 'Añadir a Mi Lista'}"
+                                class="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/60 hover:bg-black/90 backdrop-blur-md border border-white/10 flex items-center justify-center transition z-10">
+                                <svg class="w-4 h-4 ${isFav ? 'text-netflix-red fill-current' : 'text-gray-300 hover:text-white'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
+                                </svg>
+                            </button>
+                        </div>
+
+                        <!-- Información Inferior de la Tarjeta -->
+                        <div class="p-3.5 flex-1 flex flex-col justify-between bg-netflix-card">
+                            <h3 class="font-semibold text-sm text-gray-100 group-hover:text-white line-clamp-1" title="${escapeHtml(ch.name)}">
+                                ${escapeHtml(ch.name)}
+                            </h3>
+                            <div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-gray-400">
+                                <span class="px-2 py-0.5 rounded bg-white/5 border border-white/5 truncate max-w-[75%]">
+                                    ${escapeHtml(ch.group || 'General')}
+                                </span>
+                                <span class="shrink-0" title="${escapeHtml(ch.countryName)}">
+                                    ${ch.countryFlag || '📺'}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Control del botón "Cargar más"
+            if (total > STATE.visibleLimit) {
+                loadMoreContainer.classList.remove('hidden');
+                const remaining = total - STATE.visibleLimit;
+                document.getElementById('remainingCountLabel').textContent = `(${remaining} restantes)`;
+            } else {
+                loadMoreContainer.classList.add('hidden');
+            }
+        }
+
+        function loadMoreChannels() {
+            STATE.visibleLimit += 60;
+            renderChannelsGrid();
+        }
+
+        /**
+         * 5. REPRODUCTOR DE VIDEO HLS.JS (THEATER MODE)
+         */
+        function playChannelByUrl(encodedUrl) {
+            const url = decodeURIComponent(encodedUrl);
+            const channel = STATE.filteredChannels.find(c => c.url === url)
+                || STATE.rawChannels.find(c => c.url === url)
+                || STATE.favorites.find(c => c.url === url);
+
+            if (!channel) return;
+            playChannel(channel);
+        }
+
+        function playChannel(channel) {
+            STATE.currentChannel = channel;
+
+            // Mostrar sección del reproductor y hacer scroll suave hacia arriba
+            const playerSection = document.getElementById('playerSection');
+            playerSection.classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+
+            // Actualizar metadatos visuales del reproductor
+            document.getElementById('playerChannelTitle').textContent = channel.name;
+            document.getElementById('playerCategoryBadge').textContent = channel.group || 'General';
+            document.getElementById('playerCountryBadge').textContent = `${channel.countryFlag || '🌐'} ${channel.countryName || 'Internacional'}`;
+
+            // Logo en el reproductor
+            const logoContainer = document.getElementById('playerLogoContainer');
+            const initials = getChannelInitials(channel.name);
+            if (channel.logo) {
+                logoContainer.innerHTML = `
+                    <img src="${escapeHtml(channel.logo)}" alt="${escapeHtml(channel.name)}"
+                        onerror="this.parentElement.innerHTML='<span class=\\'font-bold text-white text-sm\\'>${escapeHtml(initials)}</span>'"
+                        class="w-full h-full object-contain">
+                `;
+            } else {
+                logoContainer.innerHTML = `<span class="font-bold text-white text-sm">${escapeHtml(initials)}</span>`;
+            }
+
+            updatePlayerFavoriteButton();
+            renderChannelsGrid(); // Actualizar borde activo en el grid
+
+            // Iniciar stream HLS
+            startHlsStream(channel.url);
+        }
+
+        function startHlsStream(streamUrl) {
+            const video = document.getElementById('videoPlayer');
+            const loadingOverlay = document.getElementById('playerLoadingOverlay');
+            const errorOverlay = document.getElementById('playerErrorOverlay');
+
+            // Resetear overlays
+            errorOverlay.classList.add('hidden');
+            loadingOverlay.classList.remove('hidden');
+
+            // Destruir instancia previa de HLS si existe
+            if (STATE.hlsInstance) {
+                STATE.hlsInstance.destroy();
+                STATE.hlsInstance = null;
+            }
+
+            // Advertencia si la página está en HTTPS y el stream es HTTP (Mixed Content)
+            if (window.location.protocol === 'https:' && streamUrl.startsWith('http://')) {
+                showPlayerError('Este canal transmite en HTTP inseguro y tu navegador bloquea contenido mixto dentro de páginas HTTPS. Prueba otro canal.');
+                return;
+            }
+
+            if (Hls.isSupported()) {
+                const hls = new Hls({
+                    enableWorker: true,
+                    lowLatencyMode: true,
+                    backBufferLength: 60,
+                    manifestLoadingTimeOut: 12000,
+                    manifestLoadingMaxRetry: 2
+                });
+
+                STATE.hlsInstance = hls;
+                hls.loadSource(streamUrl);
+                hls.attachMedia(video);
+
+                hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                    loadingOverlay.classList.add('hidden');
+                    video.play().catch(() => {
+                        // Autoplay bloqueado por el navegador: el usuario puede pulsar play manualmente
+                    });
+                });
+
+                hls.on(Hls.Events.ERROR, (event, data) => {
+                    if (data.fatal) {
+                        switch (data.type) {
+                            case Hls.ErrorTypes.NETWORK_ERROR:
+                                showPlayerError('No se pudo conectar con el servidor del canal (posible bloqueo geográfico, caída temporal o restricción CORS).');
+                                break;
+                            case Hls.ErrorTypes.MEDIA_ERROR:
+                                console.warn('Intentando recuperar error de medios HLS...');
+                                hls.recoverMediaError();
+                                break;
+                            default:
+                                showPlayerError('El formato de transmisión de este canal no es compatible con el navegador.');
+                                hls.destroy();
+                                break;
+                        }
+                    }
+                });
+            } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                // Soporte nativo (Safari / iOS)
+                video.src = streamUrl;
+                video.addEventListener('loadedmetadata', () => {
+                    loadingOverlay.classList.add('hidden');
+                    video.play().catch(() => {});
+                }, { once: true });
+
+                video.addEventListener('error', () => {
+                    showPlayerError('Error al cargar el stream nativo. El canal puede estar fuera de línea.');
+                }, { once: true });
+            } else {
+                showPlayerError('Tu navegador no soporta reproducción de video HLS (.m3u8).');
+            }
+        }
+
+        function showPlayerError(message) {
+            document.getElementById('playerLoadingOverlay').classList.add('hidden');
+            document.getElementById('playerErrorDetail').textContent = message;
+            document.getElementById('playerErrorOverlay').classList.remove('hidden');
+        }
+
+        function retryCurrentChannel() {
+            if (STATE.currentChannel) {
+                startHlsStream(STATE.currentChannel.url);
+            }
+        }
+
+        function playNextChannel() {
+            if (!STATE.currentChannel || STATE.filteredChannels.length === 0) return;
+            const currentIndex = STATE.filteredChannels.findIndex(c => c.url === STATE.currentChannel.url);
+            const nextIndex = (currentIndex + 1) % STATE.filteredChannels.length;
+            playChannel(STATE.filteredChannels[nextIndex]);
+        }
+
+        function closePlayer() {
+            const video = document.getElementById('videoPlayer');
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+
+            if (STATE.hlsInstance) {
+                STATE.hlsInstance.destroy();
+                STATE.hlsInstance = null;
+            }
+
+            STATE.currentChannel = null;
+            document.getElementById('playerSection').classList.add('hidden');
+            renderChannelsGrid();
+        }
+
+        function toggleFullscreenPlayer() {
+            const video = document.getElementById('videoPlayer');
+            if (!document.fullscreenElement) {
+                if (video.requestFullscreen) video.requestFullscreen();
+                else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+            } else {
+                if (document.exitFullscreen) document.exitFullscreen();
+            }
+        }
+
+        /**
+         * 6. SISTEMA DE FAVORITOS (LocalStorage)
+         */
+        function isChannelFavorite(url) {
+            return STATE.favorites.some(f => f.url === url);
+        }
+
+        function toggleFavoriteByUrl(encodedUrl) {
+            const url = decodeURIComponent(encodedUrl);
+            const channel = STATE.filteredChannels.find(c => c.url === url)
+                || STATE.rawChannels.find(c => c.url === url)
+                || STATE.favorites.find(c => c.url === url);
+
+            if (!channel) return;
+
+            const existsIndex = STATE.favorites.findIndex(f => f.url === url);
+            if (existsIndex !== -1) {
+                STATE.favorites.splice(existsIndex, 1);
+                showToast('Eliminado de Mi Lista', '💔');
+            } else {
+                STATE.favorites.unshift(channel);
+                showToast(`"${channel.name}" guardado en Mi Lista`, '❤️');
+            }
+
+            localStorage.setItem('streamflix_iptv_favorites', JSON.stringify(STATE.favorites));
+            updateFavoritesBadge();
+            updatePlayerFavoriteButton();
+
+            if (STATE.viewMode === 'favorites') {
+                applyFiltersAndRender();
+            } else {
+                renderChannelsGrid();
+            }
+        }
+
+        function toggleCurrentChannelFavorite() {
+            if (!STATE.currentChannel) return;
+            toggleFavoriteByUrl(encodeURIComponent(STATE.currentChannel.url));
+        }
+
+        function updateFavoritesBadge() {
+            document.getElementById('favoritesCountBadge').textContent = STATE.favorites.length;
+        }
+
+        function updatePlayerFavoriteButton() {
+            if (!STATE.currentChannel) return;
+            const isFav = isChannelFavorite(STATE.currentChannel.url);
+            const icon = document.getElementById('playerFavIcon');
+            const text = document.getElementById('playerFavText');
+
+            if (isFav) {
+                icon.classList.add('text-netflix-red', 'fill-current');
+                icon.classList.remove('text-gray-300');
+                text.textContent = 'En Mi Lista';
+            } else {
+                icon.classList.remove('text-netflix-red', 'fill-current');
+                icon.classList.add('text-gray-300');
+                text.textContent = 'Mi Lista';
+            }
+        }
+
+        function toggleFavoritesView() {
+            STATE.viewMode = STATE.viewMode === 'favorites' ? 'browse' : 'favorites';
+            updateFavoritesNavButtonStyle();
+            renderCategoryPills();
+            applyFiltersAndRender();
+        }
+
+        function updateFavoritesNavButtonStyle() {
+            const btn = document.getElementById('favoritesNavBtn');
+            const icon = document.getElementById('navHeartIcon');
+            if (STATE.viewMode === 'favorites') {
+                btn.classList.add('border-netflix-red', 'bg-netflix-red/15', 'text-white');
+                icon.classList.add('fill-current');
+            } else {
+                btn.classList.remove('border-netflix-red', 'bg-netflix-red/15', 'text-white');
+                icon.classList.remove('fill-current');
+            }
+        }
+
+        /**
+         * 7. BÚSQUEDA Y UTILIDADES UI
+         */
+        let searchDebounceTimer = null;
+        function handleSearchInput(value) {
+            STATE.searchQuery = value.trim();
+            
+            // Sincronizar inputs desktop y móvil
+            document.getElementById('channelSearchInput').value = value;
+            document.getElementById('channelSearchInputMobile').value = value;
+
+            const clearBtn = document.getElementById('clearSearchBtn');
+            if (STATE.searchQuery) clearBtn.classList.remove('hidden');
+            else clearBtn.classList.add('hidden');
+
+            clearTimeout(searchDebounceTimer);
+            searchDebounceTimer = setTimeout(() => {
+                STATE.visibleLimit = 60;
+                applyFiltersAndRender();
+            }, 180);
+        }
+
+        function clearChannelSearch() {
+            handleSearchInput('');
+        }
+
+        function resetFilters() {
+            STATE.searchQuery = '';
+            document.getElementById('channelSearchInput').value = '';
+            document.getElementById('channelSearchInputMobile').value = '';
+            document.getElementById('clearSearchBtn').classList.add('hidden');
+            STATE.viewMode = 'browse';
+            STATE.selectedCategory = STATE.selectedCountry === 'GLOBAL' ? 'movies' : 'all';
+            updateFavoritesNavButtonStyle();
+            renderCategoryPills();
+            if (STATE.selectedCountry === 'GLOBAL') loadPlaylist();
+            else applyFiltersAndRender();
+        }
+
+        function resetToHome() {
+            selectCountry('GLOBAL');
+        }
+
+        function showLoadingState(isLoading) {
+            const skeletonGrid = document.getElementById('skeletonGrid');
+            const channelsGrid = document.getElementById('channelsGrid');
+            const emptyState = document.getElementById('emptyState');
+            const loadMore = document.getElementById('loadMoreContainer');
+
+            if (isLoading) {
+                skeletonGrid.classList.remove('hidden');
+                channelsGrid.classList.add('hidden');
+                emptyState.classList.add('hidden');
+                loadMore.classList.add('hidden');
+                document.getElementById('channelsCounterBadge').textContent = 'Descargando lista M3U...';
+            } else {
+                skeletonGrid.classList.add('hidden');
+            }
+        }
+
+        function renderSkeletons() {
+            const container = document.getElementById('skeletonGrid');
+            container.innerHTML = Array.from({ length: 18 }).map(() => `
+                <div class="bg-netflix-card rounded-2xl border border-white/5 overflow-hidden animate-pulse">
+                    <div class="aspect-[16/10] bg-white/5"></div>
+                    <div class="p-3.5 space-y-2.5">
+                        <div class="h-4 bg-white/10 rounded w-3/4"></div>
+                        <div class="h-3 bg-white/5 rounded w-1/2"></div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        let toastTimeout = null;
+        function showToast(message, icon = '✨') {
+            const toast = document.getElementById('toastNotification');
+            document.getElementById('toastMessage').textContent = message;
+            document.getElementById('toastIcon').textContent = icon;
+
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 2600);
+        }
+
+        function getChannelInitials(name) {
+            const words = name.replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\s]/g, '').trim().split(/\s+/);
+            if (words.length === 0 || !words[0]) return 'TV';
+            if (words.length === 1) return words[0].substring(0, 3).toUpperCase();
+            return (words[0][0] + words[1][0]).toUpperCase();
+        }
+
+        function getGradientForName(name) {
+            const gradients = [
+                'from-rose-600 to-red-900',
+                'from-blue-600 to-indigo-900',
+                'from-emerald-600 to-teal-900',
+                'from-amber-600 to-orange-900',
+                'from-purple-600 to-fuchsia-900',
+                'from-cyan-600 to-sky-900'
+            ];
+            let hash = 0;
+            for (let i = 0; i < name.length; i++) {
+                hash = name.charCodeAt(i) + ((hash << 5) - hash);
+            }
+            return gradients[Math.abs(hash) % gradients.length];
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+    </script>
+</body>
+</html>
